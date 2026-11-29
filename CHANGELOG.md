@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.0 - 2026-11-29
+
+### Breaking changes
+
+- Require internetdata 3.0.0: a capped answer fails the lookup, logged once a minute ([`c91f356`](https://github.com/internetdata/sdk-python-flask/commit/c91f356675c199c15c949740e684634a8d683e1d))
+
 ## 1.1.4 - 2026-11-29
 
 ### Features
