@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.1.4 - 2026-11-29
+
+### Features
+
+- Require internetdata 2.24.0: a lookup answer without company and abuse reads ([`400aca4`](https://github.com/internetdata/sdk-python-flask/commit/400aca46c6e8e4dfc110348d5c3a4aa0a8417ebb))
+
 ## 1.1.3 - 2026-11-28
 
 ### Features
