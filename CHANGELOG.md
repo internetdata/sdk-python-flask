@@ -2,6 +2,16 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.2 - 2026-12-05
+
+### Features
+
+- Require internetdata 3.2.0: is_ispproxy and ispproxy ([`7d819f1`](https://github.com/internetdata/sdk-python-flask/commit/7d819f103dfef948075edb4518aa39c9f2ec1cfd))
+
+### Fixes
+
+- Docs: a free key answers the basics on its quota ([`7b1845b`](https://github.com/internetdata/sdk-python-flask/commit/7b1845b871ca0491732eec693d09f6871a3d75f1))
+
 ## 2.0.1 - 2026-12-03
 
 ### Features
