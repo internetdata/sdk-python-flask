@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.4 - 2026-12-08
+
+### Fixes
+
+- Require internetdata 3.3.1: allow_bots sends the User-Agent of 36 more named crawlers ([`cf338ae`](https://github.com/internetdata/sdk-python-flask/commit/cf338ae5396e62b8b7e5fa7989beac368216da5e))
+
 ## 2.0.3 - 2026-12-07
 
 ### Features
