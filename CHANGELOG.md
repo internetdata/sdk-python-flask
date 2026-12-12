@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.6 - 2026-12-12
+
+### Fixes
+
+- Require internetdata 3.4.1: the middleware refuses a bad retry count and block condition where it is built ([`05ade05`](https://github.com/internetdata/sdk-python-flask/commit/05ade053dbe20c63c75b3294016bd21fba43e61b))
+
 ## 2.0.5 - 2026-12-11
 
 ### Features
