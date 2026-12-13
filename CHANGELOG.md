@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.8 - 2026-12-13
+
+### Fixes
+
+- Require internetdata 3.4.3: an optional member sent as null reads as absent, and a skip or selector that cannot be called is refused where the middleware is built ([`6ca5b77`](https://github.com/internetdata/sdk-python-flask/commit/6ca5b77ee28ae0194c42b25b5555ed2921e08e0e))
+
 ## 2.0.7 - 2026-12-12
 
 ### Fixes
