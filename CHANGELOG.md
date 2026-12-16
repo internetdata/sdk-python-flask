@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.9 - 2026-12-16
+
+### Features
+
+- Require internetdata 3.5.0: IP Place's is_place and place, and the capped answer's new message ([`16a39dd`](https://github.com/internetdata/sdk-python-flask/commit/16a39ddbb72c1bc2c8436466f86f09472cab026e))
+
 ## 2.0.8 - 2026-12-13
 
 ### Fixes
