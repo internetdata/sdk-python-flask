@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.10 - 2026-12-23
+
+### Fixes
+
+- Require internetdata 3.5.1: the middleware warns once of a non-public client address, whatever the address ([`8a1be39`](https://github.com/internetdata/sdk-python-flask/commit/8a1be39606682b56f4fb8cf5beddc0718f5fbc31))
+- README: a server using no key has a quota of its own ([`9e517e1`](https://github.com/internetdata/sdk-python-flask/commit/9e517e16e9a3567a935b76653f71d3e6dbf07cee))
+
 ## 2.0.9 - 2026-12-16
 
 ### Features
