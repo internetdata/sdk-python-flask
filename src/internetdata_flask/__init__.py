@@ -133,7 +133,7 @@ def block_if(
                     "internetdata: block_if found no answer on this request; register the "
                     "InternetData extension on the app"
                 )
-            return refuse(found) if guard.blocks(found) else None
+            return _refusal(refuse, found) if guard.blocks(found) else None
 
         if iscoroutinefunction(view):
 
@@ -198,8 +198,15 @@ class InternetData:
         if found.blocked:
             # Returning a response from before_request is what STOPS the view from
             # running; merely building one would let the request through.
-            return self._on_blocked(found)
+            return _refusal(self._on_blocked, found)
         return None
+
+
+def _refusal(on_blocked: Callable[[Lookup], Response], found: Lookup) -> Response:
+    """What ``on_blocked`` answers a refused visitor with. Flask reads None as carry on, so
+    one that only logs, or forgets its ``return``, would let the visitor in."""
+    answer = on_blocked(found)
+    return _refuse(found) if answer is None else answer
 
 
 def _user_agent(req: WerkzeugRequest) -> str | None:

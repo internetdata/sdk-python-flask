@@ -1009,3 +1009,31 @@ def test_corpus_long_agent(agent: dict[str, Any]) -> None:
     assert len(sent) == case["expect"]["requests"]
     assert sent == [full.encode()[: agent["sentBytes"]].decode()]
     assert len(sent[0].encode()) == agent["sentBytes"]  # type: ignore[union-attr]
+
+
+# Flask reads a before_request that returns None as carry on, so an on_blocked that only logs,
+# or forgets its return, has to leave the 403 standing.
+def test_an_on_blocked_that_returns_nothing_still_refuses() -> None:
+    seen: list[str | None] = []
+
+    def note(found: Any) -> Any:
+        seen.append(found.ip)
+
+    client = serving(FREE)
+    app = app_with(
+        client=client, ip_selector=fixed_ip, block_condition=EMBARGO, on_blocked=note
+    )
+    assert get(app) == (403, {"error": "access denied"})
+
+    guard = {"condition": EMBARGO, "on_blocked": note}
+    app = app_with(guard=guard, client=client, ip_selector=fixed_ip)
+    assert get(app, url="/guarded") == (403, {"error": "access denied"})
+
+    async def checkout() -> str:
+        return "served"
+
+    with app.test_request_context("/"):
+        g.internetdata = Lookup(blocked=False, ip=PUBLIC_IP, result=to_result(FREE))
+        answer = asyncio.run(block_if(EMBARGO, on_blocked=note)(checkout)())
+        assert answer != "served" and answer.status_code == 403
+    assert seen == [PUBLIC_IP] * 3, "on_blocked was still asked"
