@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.12 - 2026-12-24
+
+### Fixes
+
+- A refused visitor stays refused when on_blocked returns nothing ([`25b3d40`](https://github.com/internetdata/sdk-python-flask/commit/25b3d404b79e0a32a307fc20eb84d586de9fff45))
+- An on_blocked that cannot be called is refused where it is set ([`0a2665c`](https://github.com/internetdata/sdk-python-flask/commit/0a2665c78f0eb67b0019c4337b955894cc637cc5))
+
 ## 2.0.11 - 2026-12-24
 
 ### Features
