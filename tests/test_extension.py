@@ -19,10 +19,11 @@ from wsgiref.simple_server import WSGIRequestHandler, make_server
 
 import httpx
 import pytest
-from flask import Flask, g, jsonify
+from flask import Flask, Response, g, jsonify
 from internetdata import InternetData as Client
 from internetdata.middleware import Lookup
 from internetdata.models import to_result
+from werkzeug.exceptions import Forbidden
 
 from internetdata_flask import (
     InternetData,
@@ -1037,3 +1038,32 @@ def test_an_on_blocked_that_returns_nothing_still_refuses() -> None:
         answer = asyncio.run(block_if(EMBARGO, on_blocked=note)(checkout)())
         assert answer != "served" and answer.status_code == 403
     assert seen == [PUBLIC_IP] * 3, "on_blocked was still asked"
+
+
+# A response can be called, as a WSGI app, but not with the answer alone.
+@pytest.mark.parametrize(
+    "on_blocked",
+    ["refuse", True, Response("no", 403), Forbidden()],
+    ids=["a-string", "True", "a-response", "an-http-exception"],
+)
+def test_an_on_blocked_that_cannot_be_called_is_refused_where_it_is_built(
+    on_blocked: Any,
+) -> None:
+    with pytest.raises(TypeError, match="on_blocked must be callable"):
+        InternetData(Flask(__name__), on_blocked=on_blocked)
+    with pytest.raises(TypeError, match="on_blocked must be callable"):
+        InternetData(on_blocked=on_blocked)
+    with pytest.raises(TypeError, match="on_blocked must be callable"):
+        block_if(EMBARGO, on_blocked=on_blocked)
+
+
+@pytest.mark.parametrize("unset", [None, False, ""])
+def test_an_unset_on_blocked_leaves_the_403(unset: Any) -> None:
+    client = serving(FREE)
+    app = app_with(
+        client=client, ip_selector=fixed_ip, block_condition=EMBARGO, on_blocked=unset
+    )
+    assert get(app) == (403, {"error": "access denied"})
+    guard = {"condition": EMBARGO, "on_blocked": unset}
+    app = app_with(guard=guard, client=client, ip_selector=fixed_ip)
+    assert get(app, url="/guarded") == (403, {"error": "access denied"})

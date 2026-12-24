@@ -34,7 +34,9 @@ from internetdata.middleware import (
     Selectors,
     bind_selectors,
 )
+from werkzeug.exceptions import HTTPException
 from werkzeug.wrappers import Request as WerkzeugRequest
+from werkzeug.wrappers import Response as WerkzeugResponse
 
 __all__ = [
     "InternetData",
@@ -113,6 +115,7 @@ def block_if(
     registered on, it raises ``RuntimeError``: a check that silently never ran would be
     worse than none.
     """
+    _check_on_blocked(on_blocked)
     refuse = on_blocked or _refuse
 
     def decorate(view: View) -> View:
@@ -178,6 +181,7 @@ class InternetData:
         on_blocked: Callable[[Lookup], Response] | None = None,
         **options: Any,
     ) -> None:
+        _check_on_blocked(on_blocked)
         self._on_blocked = on_blocked or _refuse
         self._core: Core[WerkzeugRequest] = Core(
             Options(**options), default_ip_selector, _user_agent
@@ -207,6 +211,18 @@ def _refusal(on_blocked: Callable[[Lookup], Response], found: Lookup) -> Respons
     one that only logs, or forgets its ``return``, would let the visitor in."""
     answer = on_blocked(found)
     return _refuse(found) if answer is None else answer
+
+
+def _check_on_blocked(on_blocked: object) -> None:
+    """Refuse an ``on_blocked`` that cannot be called where it is set: left in place, it
+    raised out of every request it should have refused. A response, or an HTTP exception,
+    can be called as a WSGI app, but not with the answer."""
+    ready_made = (WerkzeugResponse, HTTPException)
+    if on_blocked and (not callable(on_blocked) or isinstance(on_blocked, ready_made)):
+        raise TypeError(
+            "internetdata: on_blocked must be callable, or None to leave it unset, "
+            f"not {type(on_blocked).__name__}"
+        )
 
 
 def _user_agent(req: WerkzeugRequest) -> str | None:
