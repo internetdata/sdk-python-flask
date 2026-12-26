@@ -8,6 +8,7 @@ a public address, through a selector.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -492,7 +493,7 @@ def test_block_if_guards_an_async_view() -> None:
         return "served"
 
     guarded = block_if(EMBARGO)(checkout)
-    assert asyncio.iscoroutinefunction(guarded)
+    assert inspect.iscoroutinefunction(guarded)
     app = app_with()
     for body, expected in ((FREE, 403), (ELSEWHERE, 200)):
         with app.test_request_context("/"):
@@ -1067,3 +1068,12 @@ def test_an_unset_on_blocked_leaves_the_403(unset: Any) -> None:
     guard = {"condition": EMBARGO, "on_blocked": unset}
     app = app_with(guard=guard, client=client, ip_selector=fixed_ip)
     assert get(app, url="/guarded") == (403, {"error": "access denied"})
+
+
+@pytest.mark.parametrize("case", MIDDLEWARE["invalidConditions"], ids=lambda c: c["name"])
+def test_corpus_a_condition_that_constrains_nothing_is_refused(case: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="constrains nothing"):
+        InternetData(Flask(__name__), block_condition=case["condition"])
+    # A per-view check refuses it as the view is decorated.
+    with pytest.raises(ValueError, match="constrains nothing"):
+        block_if(case["condition"])(describe)
