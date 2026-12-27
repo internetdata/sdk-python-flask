@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.14 - 2026-12-27
+
+### Fixes
+
+- An async def on_blocked answers a refused visitor ([`b2c220e`](https://github.com/internetdata/sdk-python-flask/commit/b2c220e8fa8ddc386773762b75907c2721c5fa12))
+- Require internetdata 3.7.1: the key is no longer printed, and a bad base_url stops the app at startup ([`d7fcb06`](https://github.com/internetdata/sdk-python-flask/commit/d7fcb06df90ce8141edb9c97abe748394aef4aeb))
+
 ## 2.0.13 - 2026-12-26
 
 ### Features
