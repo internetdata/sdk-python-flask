@@ -83,7 +83,7 @@ def signup():
     return render_template("signup.html")
 ```
 
-Replace the refusal with `on_blocked`, which takes the answer and returns a response:
+Replace the refusal with `on_blocked`, which takes the answer and returns a response. It may be `async def`, with Flask's async extra installed (`pip install "flask[async]"`):
 
 ```python
 InternetData(

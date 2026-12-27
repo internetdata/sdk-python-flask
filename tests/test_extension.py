@@ -1077,3 +1077,66 @@ def test_corpus_a_condition_that_constrains_nothing_is_refused(case: dict[str, A
     # A per-view check refuses it as the view is decorated.
     with pytest.raises(ValueError, match="constrains nothing"):
         block_if(case["condition"])(describe)
+
+
+async def refuse_later(found: Lookup) -> Any:
+    await asyncio.sleep(0)
+    return jsonify({"why": "later"}), 451
+
+
+async def note_later(found: Lookup) -> Any:
+    await asyncio.sleep(0)
+
+
+class RefuseLater:
+    async def __call__(self, found: Lookup) -> Any:
+        return await refuse_later(found)
+
+
+ASYNC_REFUSALS: dict[str, tuple[Any, tuple[int, dict[str, Any]]]] = {
+    "async-def": (refuse_later, (451, {"why": "later"})),
+    "returns-nothing": (note_later, (403, {"error": "access denied"})),
+    "async-call": (RefuseLater(), (451, {"why": "later"})),
+}
+
+
+async def describe_later() -> Any:
+    return describe()
+
+
+@pytest.mark.parametrize("name", ASYNC_REFUSALS)
+@pytest.mark.parametrize("url", ["/", "/async"])
+def test_an_async_on_blocked_answers_for_the_extension(name: str, url: str) -> None:
+    on_blocked, expected = ASYNC_REFUSALS[name]
+    app = app_with(
+        client=serving(FREE),
+        ip_selector=fixed_ip,
+        block_condition=EMBARGO,
+        on_blocked=on_blocked,
+    )
+    app.route("/async", endpoint="later")(describe_later)
+    assert get(app, url=url) == expected
+
+
+@pytest.mark.parametrize("name", ASYNC_REFUSALS)
+@pytest.mark.parametrize("url", ["/guarded", "/guarded-async"])
+def test_an_async_on_blocked_answers_for_block_if(name: str, url: str) -> None:
+    on_blocked, expected = ASYNC_REFUSALS[name]
+    guard = {"condition": EMBARGO, "on_blocked": on_blocked}
+    app = app_with(guard=guard, client=serving(FREE), ip_selector=fixed_ip)
+    app.route("/guarded-async", endpoint="later")(block_if(**guard)(describe_later))
+    assert get(app, url=url) == expected
+
+
+@pytest.mark.parametrize("name", ASYNC_REFUSALS)
+def test_an_async_on_blocked_without_asgiref_is_refused_where_it_is_set(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setattr("internetdata_flask.find_spec", lambda _: None)
+    on_blocked = ASYNC_REFUSALS[name][0]
+    with pytest.raises(RuntimeError, match=r"flask\[async\]"):
+        InternetData(client=serving(FREE), on_blocked=on_blocked)
+    with pytest.raises(RuntimeError, match=r"flask\[async\]"):
+        block_if(EMBARGO, on_blocked=on_blocked)
+    # A sync one needs nothing more.
+    InternetData(client=serving(FREE), on_blocked=lambda found: jsonify({}))
