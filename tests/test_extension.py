@@ -20,10 +20,9 @@ from wsgiref.simple_server import WSGIRequestHandler, make_server
 
 import httpx
 import pytest
-from flask import Flask, Response, g, jsonify, request
+from flask import Blueprint, Flask, Response, jsonify, request
 from internetdata import InternetData as Client
 from internetdata.middleware import Lookup
-from internetdata.models import to_result
 from werkzeug.exceptions import Forbidden
 
 from internetdata_flask import (
@@ -468,6 +467,77 @@ def test_block_if_without_the_extension_is_an_error() -> None:
         app.test_client().get("/guarded")
 
 
+@pytest.mark.parametrize("registered_by", ["a before_request", "a blueprint"])
+def test_block_if_that_runs_ahead_of_the_extension_is_an_error(registered_by: str) -> None:
+    """Its view guard found no answer and let the request by, since the app had the
+    extension: a visitor the condition names was served."""
+    app = Flask(__name__)
+    app.testing = True
+    guard = block_if(EMBARGO)(lambda: None)
+    if registered_by == "a blueprint":
+        gate = Blueprint("gate", __name__)
+        gate.before_app_request(guard)
+        app.register_blueprint(gate)
+    else:
+        app.before_request(guard)
+    InternetData(app, client=serving(FREE), ip_selector=fixed_ip)
+    app.route("/")(describe)
+
+    with pytest.raises(RuntimeError, match="before any before_request"):
+        app.test_client().get("/")
+
+
+def test_block_if_on_a_context_the_extension_never_ran_in_is_an_error() -> None:
+    app = app_with(client=serving(FREE), ip_selector=fixed_ip)
+    with app.test_request_context("/"), pytest.raises(RuntimeError, match="found no answer"):
+        block_if(EMBARGO)(describe)()
+
+
+def test_lookup_outside_a_request_is_none() -> None:
+    with app_with(client=serving(FREE)).app_context():
+        assert lookup() is None
+
+
+def test_a_skipped_request_reads_no_answer_an_earlier_one_left() -> None:
+    app = app_with(
+        client=serving(FREE),
+        ip_selector=fixed_ip,
+        skip=lambda request: request.path == "/guarded",
+    )
+    # A pushed app context, and so its `g`, outlives each request made under it.
+    with app.app_context():
+        assert get(app)[1]["attached"] is True
+        status, body = get(app, url="/guarded")
+    assert status == 200 and body["attached"] is False
+
+
+def test_a_request_the_app_makes_to_itself_leaves_the_visitor_judged() -> None:
+    """Both requests share the app context, and so its ``g``: the inner one's answer took
+    the visitor's place there, and the view guard judged that one."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        ip = request.url.path.lstrip("/")
+        return httpx.Response(200, json={**(FREE if ip == PUBLIC_IP else ELSEWHERE), "ip": ip})
+
+    app = Flask(__name__)
+    InternetData(
+        app,
+        client=Client(cache=False, retries=0, transport=httpx.MockTransport(handle)),
+        ip_selector=lambda incoming: incoming.headers.get("X-Visitor", PUBLIC_IP),
+    )
+    app.add_url_rule("/inner", "inner", lambda: "ok")
+
+    @app.before_request
+    def ask_itself() -> None:
+        found = lookup()
+        if found and found.ip == PUBLIC_IP:
+            app.test_client().get("/inner", headers={"X-Visitor": "9.9.9.9"})
+
+    app.route("/guarded")(block_if(EMBARGO)(describe))
+
+    assert app.test_client().get("/guarded").status_code == 403
+
+
 def test_block_if_refuses_a_condition_that_constrains_nothing() -> None:
     with pytest.raises(ValueError, match="constrains nothing"):
         block_if({"is_vpn": False})(describe)
@@ -494,10 +564,10 @@ def test_block_if_guards_an_async_view() -> None:
 
     guarded = block_if(EMBARGO)(checkout)
     assert inspect.iscoroutinefunction(guarded)
-    app = app_with()
     for body, expected in ((FREE, 403), (ELSEWHERE, 200)):
+        app = app_with(client=serving(body), ip_selector=fixed_ip)
         with app.test_request_context("/"):
-            g.internetdata = Lookup(blocked=False, ip=PUBLIC_IP, result=to_result(body))
+            app.preprocess_request()
             answer = asyncio.run(guarded())
             status = answer.status_code if expected == 403 else 200
             assert status == expected
@@ -1035,7 +1105,7 @@ def test_an_on_blocked_that_returns_nothing_still_refuses() -> None:
         return "served"
 
     with app.test_request_context("/"):
-        g.internetdata = Lookup(blocked=False, ip=PUBLIC_IP, result=to_result(FREE))
+        app.preprocess_request()
         answer = asyncio.run(block_if(EMBARGO, on_blocked=note)(checkout)())
         assert answer != "served" and answer.status_code == 403
     assert seen == [PUBLIC_IP] * 3, "on_blocked was still asked"

@@ -25,7 +25,7 @@ from importlib.util import find_spec
 from inspect import isawaitable, iscoroutinefunction
 from typing import Any, TypeVar
 
-from flask import Flask, Response, current_app, g, jsonify, request
+from flask import Flask, Response, current_app, g, has_request_context, jsonify, request
 from internetdata.middleware import (
     Conditions,
     Core,
@@ -84,12 +84,17 @@ xff_ip_selector = _SELECTORS.xff
 header_ip_selector = _SELECTORS.header
 
 
+# Where a request's answer is kept, and that `skip` claimed it.
+_FOUND = "internetdata.lookup"
+_SKIPPED = "internetdata.skipped"
+
+
 def lookup() -> Lookup | None:
     """What the extension found out about this visitor.
 
     None when the extension has not run for this request, or when ``skip`` claimed it.
     """
-    return getattr(g, "internetdata", None)
+    return request.environ.get(_FOUND) if has_request_context() else None
 
 
 def block_if(
@@ -118,9 +123,10 @@ def block_if(
     installed; without it, one is refused when the decorator is applied.
 
     A request ``skip`` claimed carries no answer and reaches the view, and so does one
-    whose lookup failed unless you set ``fail_closed``. On an app the extension is not
-    registered on, it raises ``RuntimeError``: a check that silently never ran would be
-    worse than none.
+    whose lookup failed unless you set ``fail_closed``. On a request the extension never
+    saw, on an app it is not registered on or in a ``before_request`` that runs ahead of
+    it, it raises ``RuntimeError``: a check that silently never ran would be worse than
+    none.
     """
     _check_on_blocked(on_blocked)
     refuse = on_blocked or _refuse
@@ -137,11 +143,12 @@ def block_if(
         def refusal() -> Any:
             found = lookup()
             if found is None:
-                if "internetdata" in current_app.extensions:
+                if request.environ.get(_SKIPPED, False):
                     return None
                 raise RuntimeError(
                     "internetdata: block_if found no answer on this request; register the "
-                    "InternetData extension on the app"
+                    "InternetData extension on the app, before any before_request that uses "
+                    "block_if"
                 )
             return _refusal(refuse, found) if guard.blocks(found) else None
 
@@ -204,8 +211,11 @@ class InternetData:
     def _before_request(self) -> Any:
         found = self._core.evaluate(request)
         if found is None:
+            request.environ[_SKIPPED] = True
             return None
-        g.internetdata = found
+        # On the request's environ, which is this request's alone. `g` is the app context's,
+        # and a pushed one, or a request the app makes to itself, shares it.
+        request.environ[_FOUND] = g.internetdata = found
         if found.blocked:
             # Returning a response from before_request is what STOPS the view from
             # running; merely building one would let the request through.

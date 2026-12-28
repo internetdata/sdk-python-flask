@@ -122,7 +122,7 @@ from internetdata_flask import block_if
 def checkout(): ...
 ```
 
-`block_if` takes the same condition, `on_blocked`, `fail_closed` and `on_missing_field`. It judges the answer the extension already attached, so a visitor is looked up once however many views check them, and it warns once for a member your plan doesn't include. A request `skip` claimed reaches the view. The extension still has to be registered: on an app without it, a decorated view raises `RuntimeError` instead of letting everyone through.
+`block_if` takes the same condition, `on_blocked`, `fail_closed` and `on_missing_field`. It judges the answer the extension already attached, so a visitor is looked up once however many views check them, and it warns once for a member your plan doesn't include. A request `skip` claimed reaches the view. The extension still has to have seen the request: on an app without it, or in a `before_request` registered ahead of it, `block_if` raises `RuntimeError` instead of letting everyone through.
 
 ## Where the client address comes from
 
