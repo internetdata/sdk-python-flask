@@ -20,7 +20,7 @@ from wsgiref.simple_server import WSGIRequestHandler, make_server
 
 import httpx
 import pytest
-from flask import Flask, Response, g, jsonify
+from flask import Flask, Response, g, jsonify, request
 from internetdata import InternetData as Client
 from internetdata.middleware import Lookup
 from internetdata.models import to_result
@@ -1126,6 +1126,22 @@ def test_an_async_on_blocked_answers_for_block_if(name: str, url: str) -> None:
     app = app_with(guard=guard, client=serving(FREE), ip_selector=fixed_ip)
     app.route("/guarded-async", endpoint="later")(block_if(**guard)(describe_later))
     assert get(app, url=url) == expected
+
+
+# An async view runs in an event loop, where a sync guarded one it calls cannot wait for
+# on_blocked on the same thread.
+def test_a_guarded_view_called_inside_an_event_loop_answers_the_refusal() -> None:
+    async def refuse(found: Lookup) -> Any:
+        return jsonify({"why": request.path}), 451
+
+    app = app_with(client=serving(FREE), ip_selector=fixed_ip)
+    guarded = block_if(EMBARGO, on_blocked=refuse)(describe)
+
+    @app.get("/dispatch")
+    async def dispatch() -> Any:
+        return guarded()
+
+    assert get(app, url="/dispatch") == (451, {"why": "/dispatch"})
 
 
 @pytest.mark.parametrize("name", ASYNC_REFUSALS)

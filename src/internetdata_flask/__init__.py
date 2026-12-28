@@ -16,7 +16,10 @@ the parts that are genuinely Flask-shaped.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from functools import wraps
 from importlib.util import find_spec
 from inspect import isawaitable, iscoroutinefunction
@@ -232,7 +235,23 @@ async def _resolved(response: Any) -> Any:
 def _finished(response: Any) -> Any:
     """``response`` for a caller that cannot await it, an ``async def`` ``on_blocked``'s run to
     its end by the app's ``ensure_sync``, as Flask runs an async view."""
-    return current_app.ensure_sync(_resolved)(response) if isawaitable(response) else response
+    if not isawaitable(response):
+        return response
+    run = current_app.ensure_sync(_resolved)
+    if not _in_event_loop():
+        return run(response)
+    # A thread whose event loop is running, as an async view's is, cannot wait for another,
+    # so a second thread does, with this request's context.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(copy_context().run, run, response).result()
+
+
+def _in_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
 
 
 def _check_on_blocked(on_blocked: object) -> None:
