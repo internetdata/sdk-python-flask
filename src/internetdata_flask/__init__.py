@@ -1,8 +1,7 @@
 """Official Flask extension for the InternetData API.
 
-Looks up the visitor behind each request and hangs the answer off ``g.internetdata``,
-where your views can read it. Blocking is opt-in, for every view or for one with
-:func:`block_if`.
+Looks up the visitor behind each request, and your views read the answer with
+:func:`lookup`. Blocking is opt-in, for every view or for one with :func:`block_if`.
 
     from flask import Flask
     from internetdata_flask import InternetData
@@ -84,9 +83,9 @@ xff_ip_selector = _SELECTORS.xff
 header_ip_selector = _SELECTORS.header
 
 
-# Where a request's answer is kept, and that `skip` claimed it.
-_FOUND = "internetdata.lookup"
-_SKIPPED = "internetdata.skipped"
+# Where a request object keeps its answer, and that `skip` claimed it.
+_FOUND = "_internetdata_lookup"
+_SKIPPED = "_internetdata_skipped"
 
 
 def lookup() -> Lookup | None:
@@ -94,7 +93,11 @@ def lookup() -> Lookup | None:
 
     None when the extension has not run for this request, or when ``skip`` claimed it.
     """
-    return request.environ.get(_FOUND) if has_request_context() else None
+    # A ``teardown_appcontext`` handler runs with no request context left, only ``g``.
+    found: Lookup | None = (
+        getattr(request, _FOUND, None) if has_request_context() else g.get("internetdata")
+    )
+    return found
 
 
 def block_if(
@@ -141,9 +144,10 @@ def block_if(
         )
 
         def refusal() -> Any:
-            found = lookup()
+            # The request's own, never what ``g`` holds.
+            found: Lookup | None = getattr(request, _FOUND, None)
             if found is None:
-                if request.environ.get(_SKIPPED, False):
+                if getattr(request, _SKIPPED, False):
                     return None
                 raise RuntimeError(
                     "internetdata: block_if found no answer on this request; register the "
@@ -211,11 +215,13 @@ class InternetData:
     def _before_request(self) -> Any:
         found = self._core.evaluate(request)
         if found is None:
-            request.environ[_SKIPPED] = True
+            setattr(request, _SKIPPED, True)
             return None
-        # On the request's environ, which is this request's alone. `g` is the app context's,
-        # and a pushed one, or a request the app makes to itself, shares it.
-        request.environ[_FOUND] = g.internetdata = found
+        # On the request object, which is this request's alone. `g` is the app context's, which
+        # a pushed one, or a request the app makes to itself, shares, and the environ can be
+        # handed on to another app.
+        setattr(request, _FOUND, found)
+        g.internetdata = found
         if found.blocked:
             # Returning a response from before_request is what STOPS the view from
             # running; merely building one would let the request through.
@@ -247,13 +253,13 @@ def _finished(response: Any) -> Any:
     its end by the app's ``ensure_sync``, as Flask runs an async view."""
     if not isawaitable(response):
         return response
-    run = current_app.ensure_sync(_resolved)
     if not _in_event_loop():
-        return run(response)
-    # A thread whose event loop is running, as an async view's is, cannot wait for another,
-    # so a second thread does, with this request's context.
+        return current_app.ensure_sync(_resolved)(response)
+    # A thread whose event loop is running, as an async view's is, cannot run another, so a
+    # second thread runs one, with this request's context. Not through asgiref, which in its
+    # older releases, or under its AsyncSingleThreadContext, waits on this thread for good.
     with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(copy_context().run, run, response).result()
+        return pool.submit(copy_context().run, asyncio.run, _resolved(response)).result()
 
 
 def _in_event_loop() -> bool:

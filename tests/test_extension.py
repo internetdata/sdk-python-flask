@@ -20,6 +20,7 @@ from wsgiref.simple_server import WSGIRequestHandler, make_server
 
 import httpx
 import pytest
+from asgiref.sync import AsyncSingleThreadContext
 from flask import Blueprint, Flask, Response, jsonify, request
 from internetdata import InternetData as Client
 from internetdata.middleware import Lookup
@@ -496,6 +497,35 @@ def test_block_if_on_a_context_the_extension_never_ran_in_is_an_error() -> None:
 def test_lookup_outside_a_request_is_none() -> None:
     with app_with(client=serving(FREE)).app_context():
         assert lookup() is None
+
+
+def test_lookup_answers_in_a_teardown_appcontext_handler() -> None:
+    app = app_with(client=serving(FREE), ip_selector=fixed_ip)
+    seen: list[str | None] = []
+
+    @app.teardown_appcontext
+    def note(_error: BaseException | None) -> None:
+        found = lookup()
+        seen.append(found.ip if found else None)
+
+    get(app)
+    assert seen == [PUBLIC_IP]
+
+
+def test_block_if_in_an_app_the_environ_is_handed_to_is_an_error() -> None:
+    inner = Flask("inner")
+    inner.testing = True
+    inner.route("/forward")(block_if(EMBARGO)(describe))
+    outer = app_with(
+        client=serving(FREE),
+        ip_selector=fixed_ip,
+        skip=lambda incoming: incoming.path == "/forward",
+    )
+    outer.testing = True
+    outer.add_url_rule("/forward", "forward", lambda: inner)
+
+    with pytest.raises(RuntimeError, match="found no answer"):
+        outer.test_client().get("/forward")
 
 
 def test_a_skipped_request_reads_no_answer_an_earlier_one_left() -> None:
@@ -1212,6 +1242,17 @@ def test_a_guarded_view_called_inside_an_event_loop_answers_the_refusal() -> Non
         return guarded()
 
     assert get(app, url="/dispatch") == (451, {"why": "/dispatch"})
+    # Handed this context, asgiref sends the refusal to the thread already waiting for it.
+    answered: list[tuple[int, dict[str, Any]]] = []
+
+    def under_one_thread() -> None:
+        with AsyncSingleThreadContext():
+            answered.append(get(app, url="/dispatch"))
+
+    visit = threading.Thread(target=under_one_thread, daemon=True)
+    visit.start()
+    visit.join(10)
+    assert answered == [(451, {"why": "/dispatch"})]
 
 
 @pytest.mark.parametrize("name", ASYNC_REFUSALS)
