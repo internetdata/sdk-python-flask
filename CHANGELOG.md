@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.15 - 2026-12-28
+
+### Features
+
+- Require internetdata 3.8.0: an async skip or ip_selector no longer lets visitors in ([`3ca5247`](https://github.com/internetdata/sdk-python-flask/commit/3ca52477aace15d7e5cb9a978781c575bb0bc2f9))
+
+### Fixes
+
+- An async on_blocked answers inside a running event loop too ([`ed5128a`](https://github.com/internetdata/sdk-python-flask/commit/ed5128a06dfb59779f62b75be9ad8260f439a836))
+- block_if raises on a request the extension never saw, instead of letting it in ([`dc53455`](https://github.com/internetdata/sdk-python-flask/commit/dc53455840a849e357d303fa476e65e3d55ec8aa))
+
 ## 2.0.14 - 2026-12-27
 
 ### Fixes
