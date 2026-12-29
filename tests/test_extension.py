@@ -26,6 +26,7 @@ from flask import Blueprint, Flask, Response, jsonify, request
 from internetdata import InternetData as Client
 from internetdata.middleware import Lookup
 from werkzeug.exceptions import Forbidden
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from internetdata_flask import (
     InternetData,
@@ -1296,6 +1297,36 @@ def test_an_async_on_blocked_without_asgiref_is_refused_where_it_is_set(
         block_if(EMBARGO, on_blocked=on_blocked)
     # A sync one needs nothing more.
     InternetData(client=serving(FREE), on_blocked=lambda found: jsonify({}))
+
+
+FORWARDED = MIDDLEWARE["forwardedPort"]
+
+
+# Some proxies write a visitor's address with its port, and ProxyFix hands it on as
+# request.remote_addr.
+@pytest.mark.parametrize("through", ["xff", "default"])
+@pytest.mark.parametrize("case", FORWARDED["cases"], ids=lambda c: c["name"])
+def test_an_address_that_arrives_with_its_port_is_refused(
+    case: dict[str, str], through: str
+) -> None:
+    served = serving(PAID)
+    handed: list[str | None] = []
+    options: dict[str, Any] = {
+        "client": served,
+        "block_condition": FORWARDED["condition"],
+        "on_blocked": lambda found: handed.append(found.ip),
+    }
+    if through == "xff":
+        options["ip_selector"] = xff_ip_selector()
+    app = app_with(**options)
+    if through == "default":
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)  # type: ignore[method-assign]
+
+    status, _ = get(app, {"X-Forwarded-For": case["address"]})
+
+    assert status == 403
+    assert served.asked == [case["asked"]]  # type: ignore[attr-defined]
+    assert handed == [case["asked"]]
 
 
 def crawler_answers(verdict: str, bot: dict[str, Any] | None) -> Client:
