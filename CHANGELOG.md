@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.16 - 2026-12-29
+
+### Fixes
+
+- Require internetdata 3.8.1: an address with its port is checked, not let through ([`2c95c1f`](https://github.com/internetdata/sdk-python-flask/commit/2c95c1f5fd0921318c2457499c7011596e021be1))
+
 ## 2.0.15 - 2026-12-28
 
 ### Features
