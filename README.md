@@ -107,7 +107,7 @@ InternetData(
 )
 ```
 
-With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Past its four agents an address gets no verdict, so a forged crawler gets by that rule. On a plan that answers `bot`, this refuses it too, registered after the extension:
+With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Past its four agents an address gets no verdict, so a forged crawler gets by that rule. On a plan that answers `bot`, this refuses any crawler name past the four unless `bot` vouches for the address. Register it after the extension:
 
 ```python
 from flask import abort, request
