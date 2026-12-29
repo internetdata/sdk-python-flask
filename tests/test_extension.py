@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import socket
 import threading
 from typing import Any
@@ -1295,3 +1296,51 @@ def test_an_async_on_blocked_without_asgiref_is_refused_where_it_is_set(
         block_if(EMBARGO, on_blocked=on_blocked)
     # A sync one needs nothing more.
     InternetData(client=serving(FREE), on_blocked=lambda found: jsonify({}))
+
+
+def crawler_answers(verdict: str, bot: dict[str, Any] | None) -> Client:
+    """Answers carrying ``bot`` where the plan has it, and ``verdict`` for a sent agent."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        body: dict[str, Any] = {**FREE, "ip": request.url.path.lstrip("/")}
+        if bot is not None:
+            body["bot"] = bot
+        if "user_agent" in request.url.params:
+            body["user_agent"] = {"agent": "Googlebot", "kind": "bot", "verdict": verdict}
+        return httpx.Response(200, json=body)
+
+    return Client(cache=False, retries=0, transport=httpx.MockTransport(handle))
+
+
+@pytest.mark.parametrize(
+    ("verdict", "bot", "status"),
+    [
+        ("spoofed", {}, 403),
+        ("verified", {**PAID["bot"], "verified": True}, 200),
+        ("verified", None, 200),
+    ],
+    ids=["a-forged-crawler", "a-real-one", "a-plan-without-bot"],
+)
+def test_the_readmes_check_refuses_a_forged_crawler_past_the_fourth_agent(
+    verdict: str, bot: dict[str, Any] | None, status: int
+) -> None:
+    readme = (pathlib.Path(__file__).parent.parent / "README.md").read_text()
+    [block] = [
+        code
+        for code in re.findall(r"```python\n(.*?)```", readme, re.DOTALL)
+        if "def refuse_unchecked_crawlers" in code
+    ]
+    app = app_with(
+        client=crawler_answers(verdict, bot),
+        allow_bots=True,
+        ip_selector=header_ip_selector("X-Test-IP"),
+        block_condition={"user_agent": {"verdict": "spoofed"}},
+    )
+    exec(block, {"app": app})  # noqa: S102 - our own README
+
+    def visit(agent: str, peer: str = PUBLIC_IP) -> int:
+        return get(app, {"User-Agent": agent, "X-Test-IP": peer})[0]
+
+    assert [visit(f"Examplebot/{n}.0") for n in range(6)] == [status] * 6
+    assert visit("Mozilla/5.0") == 200, "a browser claims no crawler"
+    assert visit("Examplebot/1.0", "127.0.0.1") == 200, "a private address is answered locally"
