@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.17 - 2026-12-30
+
+### Fixes
+
+- Require internetdata 3.8.2: a negative depth or an @ past a base_url's host is refused ([`7ed2254`](https://github.com/internetdata/sdk-python-flask/commit/7ed22544a6ad581de31b70ddf7638554920cf6c2))
+
 ## 2.0.16 - 2026-12-29
 
 ### Fixes
