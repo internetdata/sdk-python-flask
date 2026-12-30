@@ -221,16 +221,18 @@ def test_on_blocked_replaces_the_refusal() -> None:
 
 def test_skip_leaves_the_request_untouched() -> None:
     client = serving(FREE)
+    put_to_skip: list[str] = []
+
+    def skip(request: Any) -> bool:
+        put_to_skip.append(request.path)
+        return bool(request.path == "/")
+
     status, body = get(
-        app_with(
-            client=client,
-            ip_selector=fixed_ip,
-            block_condition=EMBARGO,
-            skip=lambda request: request.path == "/",
-        )
+        app_with(client=client, ip_selector=fixed_ip, block_condition=EMBARGO, skip=skip)
     )
     assert status == 200 and body["attached"] is False
     assert client.asked == []
+    assert put_to_skip == ["/"]
 
 
 def test_a_failing_lookup_lets_the_visitor_through() -> None:
@@ -355,6 +357,21 @@ def test_a_non_public_client_address_is_warned_of_once_and_without_its_zone(
     assert "forged" not in line and "\x1b" not in line
 
 
+# Nothing in a sync request can await an ``async def`` ``on_warn``, so its lines go to the log.
+def test_an_async_on_warn_loses_no_line(caplog: pytest.LogCaptureFixture) -> None:
+    async def sink(_message: str) -> None:
+        raise AssertionError("nothing awaits it")
+
+    app = app_with(client=serving(FREE), on_warn=sink)
+    with caplog.at_level(logging.WARNING, logger="internetdata"):
+        status, body = get(app)
+
+    assert status == 200 and body["attached"] is True
+    lines = [r.getMessage() for r in caplog.records if r.name == "internetdata"]
+    assert "not a public address" in lines[0]
+    assert "on_warn must be a plain function" in lines[1]
+
+
 def test_a_condition_that_constrains_nothing_is_refused_at_construction() -> None:
     with pytest.raises(ValueError, match="constrains nothing"):
         InternetData(block_condition={"is_vpn": False})
@@ -439,11 +456,18 @@ def test_block_if_on_blocked_replaces_the_refusal() -> None:
 
 def test_block_if_lets_a_skipped_request_through() -> None:
     client = serving(FREE)
-    app = app_with(client=client, ip_selector=fixed_ip, skip=lambda request: True)
+    put_to_skip: list[str] = []
+
+    def skip(request: Any) -> bool:
+        put_to_skip.append(request.path)
+        return True
+
+    app = app_with(client=client, ip_selector=fixed_ip, skip=skip)
     status, body = get(app, url="/guarded")
     assert status == 200
     assert body["attached"] is False
     assert client.asked == []
+    assert put_to_skip == ["/guarded"]
 
 
 def test_block_if_fails_open_unless_told_to_fail_closed() -> None:
@@ -518,16 +542,19 @@ def test_block_if_in_an_app_the_environ_is_handed_to_is_an_error() -> None:
     inner = Flask("inner")
     inner.testing = True
     inner.route("/forward")(block_if(EMBARGO)(describe))
-    outer = app_with(
-        client=serving(FREE),
-        ip_selector=fixed_ip,
-        skip=lambda incoming: incoming.path == "/forward",
-    )
+    put_to_skip: list[str] = []
+
+    def skip(incoming: Any) -> bool:
+        put_to_skip.append(incoming.path)
+        return bool(incoming.path == "/forward")
+
+    outer = app_with(client=serving(FREE), ip_selector=fixed_ip, skip=skip)
     outer.testing = True
     outer.add_url_rule("/forward", "forward", lambda: inner)
 
     with pytest.raises(RuntimeError, match="found no answer"):
         outer.test_client().get("/forward")
+    assert put_to_skip == ["/forward"]
 
 
 def test_a_skipped_request_reads_no_answer_an_earlier_one_left() -> None:
@@ -811,12 +838,13 @@ def test_without_allow_bots_no_user_agent_is_sent(monkeypatch: pytest.MonkeyPatc
 def test_a_verified_crawler_passes_a_condition_it_meets_and_no_other_does(
     monkeypatch: pytest.MonkeyPatch, url: str, verdict: str, status: int
 ) -> None:
-    api_answering(monkeypatch, {GOOGLEBOT: verdict})
+    sent = api_answering(monkeypatch, {GOOGLEBOT: verdict})
     options: dict[str, Any] = {"allow_bots": True}
     if url == "/":
         options["block_condition"] = {"is_hosting": True}
 
     assert visit(readme_app(**options), GOOGLEBOT, url=url) == status
+    assert sent == [GOOGLEBOT]
 
 
 @pytest.mark.usefixtures("key")
@@ -1076,8 +1104,9 @@ def test_corpus_no_key(
     case = MIDDLEWARE["noKey"]
     with caplog.at_level(logging.WARNING, logger="internetdata"):
         app = app_with(api_key=key)
-        get(app)
-        get(app)
+        for _ in range(2):
+            _, body = get(app)
+            assert body["attached"] is True
     told = [r for r in caplog.records if case["names"] in r.getMessage()]
     assert len(told) == case["warnings"], [r.getMessage() for r in caplog.records]
 
@@ -1086,7 +1115,8 @@ def test_a_client_of_the_callers_is_warned_of_no_key_by_nothing(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="internetdata"):
-        get(app_with(client=serving(FREE)))
+        _, body = get(app_with(client=serving(FREE)))
+    assert body["attached"] is True
     assert not [r for r in caplog.records if MIDDLEWARE["noKey"]["names"] in r.getMessage()]
 
 
@@ -1329,10 +1359,12 @@ def test_an_address_that_arrives_with_its_port_is_refused(
     assert handed == [case["asked"]]
 
 
-def crawler_answers(verdict: str, bot: dict[str, Any] | None) -> Client:
-    """Answers carrying ``bot`` where the plan has it, and ``verdict`` for a sent agent."""
+def crawler_answers(verdict: str, bot: dict[str, Any] | None, sent: list[str | None]) -> Client:
+    """Answers carrying ``bot`` where the plan has it, and ``verdict`` for a sent agent,
+    recording the agent each lookup sent in ``sent``."""
 
     def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.params.get("user_agent"))
         body: dict[str, Any] = {**FREE, "ip": request.url.path.lstrip("/")}
         if bot is not None:
             body["bot"] = bot
@@ -1361,8 +1393,9 @@ def test_the_readmes_check_refuses_a_forged_crawler_past_the_fourth_agent(
         for code in re.findall(r"```python\n(.*?)```", readme, re.DOTALL)
         if "def refuse_unchecked_crawlers" in code
     ]
+    sent: list[str | None] = []
     app = app_with(
-        client=crawler_answers(verdict, bot),
+        client=crawler_answers(verdict, bot, sent),
         allow_bots=True,
         ip_selector=header_ip_selector("X-Test-IP"),
         block_condition={"user_agent": {"verdict": "spoofed"}},
@@ -1375,3 +1408,4 @@ def test_the_readmes_check_refuses_a_forged_crawler_past_the_fourth_agent(
     assert [visit(f"Examplebot/{n}.0") for n in range(6)] == [status] * 6
     assert visit("Mozilla/5.0") == 200, "a browser claims no crawler"
     assert visit("Examplebot/1.0", "127.0.0.1") == 200, "a private address is answered locally"
+    assert sent == [*[f"Examplebot/{n}.0" for n in range(4)], None, None, None]
