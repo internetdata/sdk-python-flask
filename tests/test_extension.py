@@ -676,8 +676,8 @@ def test_the_extension_starts_the_way_the_readme_builds_it(
     assert body["error"] is None
 
 
-# The README's extension again, served a PUBLIC peer with a forged X-Forwarded-For: the key
-# must reach the API when it is set and no Authorization go out when it is not, and the
+# The README's own first block, run as written and served a PUBLIC peer with a forged
+# X-Forwarded-For: the key must reach the API when it is set and no Authorization go out when it is not, and the
 # socket address must be the one looked up. The test above is answered with no request, so
 # it passed with the key dropped. httpx's own transport answers for the API's host alone,
 # so nothing leaves the machine.
@@ -698,7 +698,12 @@ def test_the_readme_extension_sends_its_key_for_a_public_peer(
         monkeypatch.delenv("INTERNETDATA_API_KEY", raising=False)
     else:
         monkeypatch.setenv("INTERNETDATA_API_KEY", key)
-    app = app_with(api_key=os.environ.get("INTERNETDATA_API_KEY"))
+    readme = (pathlib.Path(__file__).parent.parent / "README.md").read_text()
+    [quickstart, *_] = re.findall(r"```python\n(.*?)```", readme, re.DOTALL)
+    names: dict[str, Any] = {"__name__": __name__}
+    exec(quickstart, names)  # noqa: S102 - our own README
+    app = names["app"]
+    app.route("/")(describe)
     response = app.test_client().get(
         "/", headers={"X-Forwarded-For": "1.1.1.1"}, environ_base={"REMOTE_ADDR": PUBLIC_IP}
     )
