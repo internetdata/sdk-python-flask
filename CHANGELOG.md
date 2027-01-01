@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.18 - 2027-01-01
+
+### Fixes
+
+- Require internetdata 3.8.3 to reject ambiguous base URLs at startup ([`927b317`](https://github.com/internetdata/sdk-python-flask/commit/927b3176365485b2b29cf205ba0df0af5a6352c8))
+
 ## 2.0.17 - 2026-12-30
 
 ### Fixes
